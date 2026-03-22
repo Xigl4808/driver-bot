@@ -56,8 +56,43 @@ client.on('messageCreate', async (message) => {
   }
 });
 
+// ── Arrêt automatique à 0h UTC+1 (23h UTC) ───────────────────────────────────
+function scheduleShutdown() {
+  const now = new Date();
+  const next = new Date(Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+    23, 0, 0, 0
+  ));
+
+  // Si 23h UTC est déjà passé aujourd'hui, viser demain
+  if (next <= now) {
+    next.setUTCDate(next.getUTCDate() + 1);
+  }
+
+  const msUntilShutdown = next - now;
+  console.log(`⏰ Arrêt automatique planifié dans ${Math.round(msUntilShutdown / 60000)} minutes (0h UTC+1).`);
+
+  setTimeout(async () => {
+    console.log('🌙 0h UTC+1 — Arrêt automatique du bot.');
+    try {
+      await client.user.setStatus('invisible');
+      await client.destroy();
+    } catch (err) {
+      console.error('Erreur lors de l\'arrêt:', err);
+    } finally {
+      process.exit(0);
+    }
+  }, msUntilShutdown);
+}
+
 // ── Login ──────────────────────────────────────────────────────────────────────
 client.login(process.env.BOT_TOKEN).catch((err) => {
   console.error('❌ Erreur de connexion:', err);
   process.exit(1);
+});
+
+client.once('ready', () => {
+  scheduleShutdown();
 });
