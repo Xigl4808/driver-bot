@@ -34,8 +34,14 @@ client.on('interactionCreate', async (interaction) => {
   }
 });
 
+// ── État de veille ────────────────────────────────────────────────────────────
+let isSleeping = false;
+
 // ── Messages ──────────────────────────────────────────────────────────────────
 client.on('messageCreate', async (message) => {
+  // Ignorer les messages pendant la veille
+  if (isSleeping) return;
+
   // Ignorer les bots et les messages hors du salon configuré
   if (message.author.bot) return;
   if (!process.env.DRIVER_CHANNEL_ID) return;
@@ -56,7 +62,7 @@ client.on('messageCreate', async (message) => {
   }
 });
 
-// ── Arrêt automatique à 0h UTC+1 (23h UTC) ───────────────────────────────────
+// ── Mise en veille à 0h UTC+1 (23h UTC) ──────────────────────────────────────
 function scheduleShutdown() {
   const now = new Date();
   const next = new Date(Date.UTC(
@@ -71,20 +77,19 @@ function scheduleShutdown() {
     next.setUTCDate(next.getUTCDate() + 1);
   }
 
-  const msUntilShutdown = next - now;
-  console.log(`⏰ Arrêt automatique planifié dans ${Math.round(msUntilShutdown / 60000)} minutes (0h UTC+1).`);
+  const msUntilSleep = next - now;
+  console.log(`⏰ Mise en veille planifiée dans ${Math.round(msUntilSleep / 60000)} minutes (0h UTC+1).`);
 
   setTimeout(async () => {
-    console.log('🌙 0h UTC+1 — Arrêt automatique du bot.');
+    console.log('🌙 0h UTC+1 — Mise en veille du bot (actif à nouveau à 8h UTC+1).');
+    isSleeping = true;
     try {
       await client.user.setStatus('invisible');
-      await client.destroy();
     } catch (err) {
-      console.error('Erreur lors de l\'arrêt:', err);
-    } finally {
-      process.exit(0);
+      console.error('Erreur lors de la mise en veille:', err);
     }
-  }, msUntilShutdown);
+    // Le bot reste connecté mais ignore les messages jusqu'au prochain déploiement à 7h UTC (8h UTC+1)
+  }, msUntilSleep);
 }
 
 // ── Login ──────────────────────────────────────────────────────────────────────
