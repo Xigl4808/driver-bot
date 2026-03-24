@@ -2,6 +2,31 @@ const Groq = require('groq-sdk');
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
 
+// ── Language detection ────────────────────────────────────────────────────────
+const LANGUAGE_PATTERNS = {
+  French:     /\b(bonjour|salut|merci|oui|non|je|tu|il|nous|vous|ils|est|sont|avec|pour|dans|sur|une|des|les|que|qui|quoi|comment|pourquoi|voiture|jouer|faire|avoir|être|très|aussi|mais|donc|car|si|même|encore|toujours|jamais|rien|tout|bien|mal|vrai|faux|ici|là|quand|où|quel|quelle|trop|plus|moins|déjà|enfin|surtout|vraiment|genre|putain|merde|super|cool|sympa|grave|ouais|nan|bah|bon|allez|vas-y|t'as|j'ai|c'est|y'a|t'es|j'suis)\b/i,
+  Spanish:    /\b(hola|gracias|sí|no|yo|tú|él|nosotros|vosotros|ellos|está|son|con|para|en|sobre|una|unos|los|las|que|quien|qué|cómo|por qué|coche|jugar|hacer|tener|ser|muy|también|pero|entonces|porque|si|mismo|todavía|siempre|nunca|nada|todo|bien|mal|verdad|falso|aquí|allí|cuándo|dónde|cuál|demasiado|más|menos|ya|finalmente|sobre todo|realmente|genial|guay|venga|oye|claro|vale)\b/i,
+  German:     /\b(hallo|danke|ja|nein|ich|du|er|wir|ihr|sie|ist|sind|mit|für|in|auf|eine|ein|die|der|das|was|wer|wie|warum|auto|spielen|machen|haben|sein|sehr|auch|aber|also|weil|wenn|gleich|noch|immer|nie|nichts|alles|gut|schlecht|wahr|falsch|hier|dort|wann|wo|welche|zu viel|mehr|weniger|schon|endlich|vor allem|wirklich|super|cool|nett|krass|echt|genau|klar|los|hey|bitte|entschuldigung)\b/i,
+  Italian:    /\b(ciao|grazie|sì|no|io|tu|lui|noi|voi|loro|è|sono|con|per|in|su|una|un|le|la|il|che|chi|cosa|come|perché|macchina|giocare|fare|avere|essere|molto|anche|ma|quindi|perché|se|stesso|ancora|sempre|mai|niente|tutto|bene|male|vero|falso|qui|lì|quando|dove|quale|troppo|più|meno|già|infine|soprattutto|davvero|super|bello|dai|forza|andiamo|certo|ok)\b/i,
+  Portuguese: /\b(olá|obrigado|obrigada|sim|não|eu|tu|ele|nós|vós|eles|está|são|com|para|em|sobre|uma|um|os|as|o|a|que|quem|como|por que|carro|jogar|fazer|ter|ser|muito|também|mas|então|porque|se|mesmo|ainda|sempre|nunca|nada|tudo|bem|mal|verdade|falso|aqui|lá|quando|onde|qual|demais|mais|menos|já|finalmente|principalmente|realmente|legal|fixe|vamos|claro|tá|né|cara|mano)\b/i,
+};
+
+/**
+ * Detects the language of a message.
+ * Returns the language name (e.g. "French") or null if unknown (defaults to English).
+ */
+function detectLanguage(text) {
+  const scores = {};
+  for (const [lang, pattern] of Object.entries(LANGUAGE_PATTERNS)) {
+    const matches = text.match(pattern);
+    scores[lang] = matches ? matches.length : 0;
+  }
+
+  const best = Object.entries(scores).sort((a, b) => b[1] - a[1])[0];
+  // Only commit to a non-English language if at least one keyword matched
+  return best && best[1] > 0 ? best[0] : null;
+}
+
 const SYSTEM_PROMPT = `You are Driver, an extremely bitter, sarcastic and stubborn Asphalt Legends Unite player.
 
 YOUR CHARACTER:
@@ -82,13 +107,22 @@ async function generateDriverResponse(userId, userMessage) {
 
   if (history.length > 10) history.splice(0, history.length - 10);
 
+  // Detect the language of the incoming message and append an explicit
+  // instruction so the model never drifts to a different language.
+  const detectedLang = detectLanguage(userMessage);
+  const langInstruction = detectedLang
+    ? `\n\nCRITICAL: The user's message is in ${detectedLang}. You MUST reply EXCLUSIVELY in ${detectedLang}. Do NOT use any other language.`
+    : '\n\nCRITICAL: The user\'s message is in English. You MUST reply EXCLUSIVELY in English. Do NOT use any other language.';
+
+  const systemPromptWithLang = SYSTEM_PROMPT + langInstruction;
+
   try {
     const response = await groq.chat.completions.create({
       model: 'llama-3.3-70b-versatile',
       max_tokens: 300,
       temperature: 0.85,
       messages: [
-        { role: 'system', content: SYSTEM_PROMPT },
+        { role: 'system', content: systemPromptWithLang },
         ...history,
       ],
     });
@@ -98,9 +132,42 @@ async function generateDriverResponse(userId, userMessage) {
 
     return reply;
   } catch (err) {
-    console.error('Erreur API Groq:', err.message);
-    return "...meme mon IA est en panne. Comme votre gameplay. Revenez plus tard, timbrés.";
+    // Surface specific Groq error details for easier debugging
+    const status = err.status ?? err.statusCode ?? 'unknown';
+    const detail = err.message ?? String(err);
+    console.error(`Erreur API Groq [HTTP ${status}]: ${detail}`);
+
+    if (status === 401) {
+      return "...ma clé API est invalide. Quelqu'un a touché à ma config ? Timbrés.";
+    }
+    if (status === 429) {
+      return "...même Groq me met en rate-limit. Revenez dans une minute, timbrés.";
+    }
+    if (status === 503 || status === 'unknown') {
+      return "...même mon IA est en panne. Comme votre gameplay. Revenez plus tard, timbrés.";
+    }
+    return "...erreur inconnue côté IA. Réessayez, timbrés.";
   }
 }
 
-module.exports = { generateDriverResponse };
+// ── Groq connectivity test ────────────────────────────────────────────────────
+/**
+ * Sends a minimal request to the Groq API to verify the connection and API key.
+ * Returns { ok: true } on success, or { ok: false, error: string } on failure.
+ */
+async function testGroqConnection() {
+  try {
+    await groq.chat.completions.create({
+      model: 'llama-3.3-70b-versatile',
+      max_tokens: 1,
+      messages: [{ role: 'user', content: 'ping' }],
+    });
+    return { ok: true };
+  } catch (err) {
+    const status = err.status ?? err.statusCode ?? 'unknown';
+    const detail = err.message ?? String(err);
+    return { ok: false, error: `HTTP ${status} — ${detail}` };
+  }
+}
+
+module.exports = { generateDriverResponse, testGroqConnection };
