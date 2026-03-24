@@ -2,6 +2,7 @@ require('dotenv').config();
 const { Client, GatewayIntentBits, Collection } = require('discord.js');
 const { generateDriverResponse, testGroqConnection } = require('./src/driver');
 const setdriver = require('./src/setdriver');
+const { driverstatus } = require('./src/setdriver');
 
 const client = new Client({
   intents: [
@@ -13,11 +14,16 @@ const client = new Client({
 
 client.commands = new Collection();
 client.commands.set('setdriver', setdriver);
+client.commands.set('driverstatus', driverstatus);
 
 // ── Prêt ──────────────────────────────────────────────────────────────────────
 client.once('ready', async () => {
   console.log(`\n🚗 Driver connecté en tant que ${client.user.tag}`);
-  console.log(`😤 Salon configuré : ${process.env.DRIVER_CHANNEL_ID || 'Aucun (utilise /setdriver)'}`);
+  if (process.env.DRIVER_CHANNEL_ID) {
+    console.log(`😤 Salon configuré : <#${process.env.DRIVER_CHANNEL_ID}> (ID: ${process.env.DRIVER_CHANNEL_ID})`);
+  } else {
+    console.log('⚠️  DRIVER_CHANNEL_ID non défini — Driver répondra dans TOUS les salons (mode fallback). Utilise /setdriver pour restreindre à un salon.');
+  }
   client.user.setActivity('🏎️ Vanda Dendrobium | KD machine', { type: 0 });
 
   // Verify Groq API connectivity at startup so misconfigurations are caught early
@@ -52,10 +58,12 @@ client.on('messageCreate', async (message) => {
   // Ignorer les messages pendant la veille
   if (isSleeping) return;
 
-  // Ignorer les bots et les messages hors du salon configuré
+  // Ignorer les bots
   if (message.author.bot) return;
-  if (!process.env.DRIVER_CHANNEL_ID) return;
-  if (message.channel.id !== process.env.DRIVER_CHANNEL_ID) return;
+
+  // Si un salon est configuré, ignorer les messages hors de ce salon.
+  // Si aucun salon n'est configuré, répondre dans tous les salons (mode fallback).
+  if (process.env.DRIVER_CHANNEL_ID && message.channel.id !== process.env.DRIVER_CHANNEL_ID) return;
 
   // Indicateur de frappe pendant que l'IA génère la réponse
   await message.channel.sendTyping();
