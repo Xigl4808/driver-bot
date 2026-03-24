@@ -81,14 +81,19 @@ function scheduleShutdown() {
   console.log(`⏰ Mise en veille planifiée dans ${Math.round(msUntilSleep / 60000)} minutes (0h UTC+1).`);
 
   setTimeout(async () => {
-    console.log('🌙 0h UTC+1 — Mise en veille du bot (actif à nouveau à 8h UTC+1).');
+    console.log('🌙 0h UTC+1 — Déconnexion du bot (actif à nouveau à 8h UTC+1).');
     isSleeping = true;
     try {
-      await client.user.setStatus('invisible');
+      // Passer en invisible avant de couper la connexion pour que Discord
+      // affiche le bot comme hors-ligne immédiatement
+      await client.user.setPresence({ status: 'invisible', activities: [] });
     } catch (err) {
-      console.error('Erreur lors de la mise en veille:', err);
+      console.error('Erreur lors du changement de présence:', err);
     }
-    // Le bot reste connecté mais ignore les messages jusqu'au prochain déploiement à 7h UTC (8h UTC+1)
+    // Détruire la connexion WebSocket : le bot apparaît hors-ligne sur Discord.
+    // Le cron de déploiement le redémarrera à 7h UTC (8h UTC+1).
+    client.destroy();
+    console.log('🔌 Connexion WebSocket fermée — bot hors-ligne jusqu\'au prochain déploiement.');
   }, msUntilSleep);
 }
 
