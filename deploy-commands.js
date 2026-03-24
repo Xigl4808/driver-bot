@@ -1,8 +1,9 @@
 require('dotenv').config();
 const { REST, Routes } = require('discord.js');
 const setdriver = require('./src/setdriver');
+const { driverstatus } = require('./src/setdriver');
 
-const commands = [setdriver.data.toJSON()];
+const commands = [setdriver.data.toJSON(), driverstatus.data.toJSON()];
 
 const rest = new REST({ version: '10' }).setToken(process.env.BOT_TOKEN);
 
