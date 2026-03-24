@@ -1,6 +1,6 @@
 require('dotenv').config();
 const { Client, GatewayIntentBits, Collection } = require('discord.js');
-const { generateDriverResponse } = require('./src/driver');
+const { generateDriverResponse, testGroqConnection } = require('./src/driver');
 const setdriver = require('./src/setdriver');
 
 const client = new Client({
@@ -15,10 +15,20 @@ client.commands = new Collection();
 client.commands.set('setdriver', setdriver);
 
 // ── Prêt ──────────────────────────────────────────────────────────────────────
-client.once('ready', () => {
+client.once('ready', async () => {
   console.log(`\n🚗 Driver connecté en tant que ${client.user.tag}`);
   console.log(`😤 Salon configuré : ${process.env.DRIVER_CHANNEL_ID || 'Aucun (utilise /setdriver)'}`);
   client.user.setActivity('🏎️ Vanda Dendrobium | KD machine', { type: 0 });
+
+  // Verify Groq API connectivity at startup so misconfigurations are caught early
+  console.log('🔌 Test de connexion Groq en cours...');
+  const groqTest = await testGroqConnection();
+  if (groqTest.ok) {
+    console.log('✅ Groq API opérationnelle — le bot est prêt à répondre.');
+  } else {
+    console.error(`❌ Groq API inaccessible : ${groqTest.error}`);
+    console.error('⚠️  Le bot démarrera quand même, mais les réponses IA seront indisponibles jusqu\'à ce que le problème soit résolu.');
+  }
 });
 
 // ── Commandes slash ───────────────────────────────────────────────────────────
